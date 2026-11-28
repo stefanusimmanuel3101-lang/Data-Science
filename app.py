@@ -4,7 +4,7 @@ import pandas as pd
 import streamlit as st
 
 st.set_page_config(
-    page_title="Proyeksi Tingkat Kemiskinan (P0) 2026",
+    page_title="Proyeksi P0 Kabupaten 2026",
     layout="wide"
 )
 
@@ -53,28 +53,40 @@ def predict_p0_2026(prov, inputs):
         "margin": round(margin, 2)
     }
 
-st.title("Simulasi & Proyeksi Tingkat Kemiskinan (P0) Kabupaten 2026")
-st.caption("Model Linear Regression (7 Fitur) — Cakupan 416 Kabupaten Indonesia")
+# --- FUNGSI RESET STATE SLIDER ---
+SLIDER_KEYS = ["in_miskin", "in_uhh", "in_pdrb", "in_rls_p", "in_rls_l", "in_tpak_l", "in_tpak_p"]
 
-# --- SIDEBAR PILIH WILAYAH ---
-st.sidebar.header("1. Pilih Wilayah Kabupaten")
+def reset_sliders():
+    for k in SLIDER_KEYS:
+        if k in st.session_state:
+            del st.session_state[k]
+
+# --- SIDEBAR ---
+st.sidebar.subheader("Wilayah")
 prov_list = ["Semua Provinsi"] + sorted(df["prov"].unique().tolist())
-selected_prov = st.sidebar.selectbox("Filter Provinsi", prov_list)
+selected_prov = st.sidebar.selectbox("Provinsi", prov_list, on_change=reset_sliders)
 
 filtered_df = df if selected_prov == "Semua Provinsi" else df[df["prov"] == selected_prov]
-selected_wil = st.sidebar.selectbox("Pilih Kabupaten", sorted(filtered_df["wil"].unique().tolist()))
+selected_wil = st.sidebar.selectbox("Kabupaten", sorted(filtered_df["wil"].unique().tolist()), on_change=reset_sliders)
 
 row = df[df["wil"] == selected_wil].iloc[0]
 
-# --- SIDEBAR SLIDER SIMULASI ---
-st.sidebar.header("2. Simulasi 7 Fitur Input (Basis 2025)")
-in_miskin = st.sidebar.slider("P0 Tahun 2025 (%)", 0.5, 50.0, float(row["miskin"]), 0.05)
-in_uhh = st.sidebar.slider("Umur Harapan Hidup (UHH, tahun)", 60.0, 80.0, float(row["uhh"]), 0.05)
-in_pdrb = st.sidebar.number_input("PDRB per Kapita (ribu Rp)", min_value=1000.0, max_value=1500000.0, value=float(row["pdrb_pk"]), step=500.0)
-in_rls_p = st.sidebar.slider("Rata-rata Lama Sekolah Perempuan (tahun)", 1.0, 15.0, float(row["rls_p"]), 0.05)
-in_rls_l = st.sidebar.slider("Rata-rata Lama Sekolah Laki-laki (tahun)", 1.0, 15.0, float(row["rls_l"]), 0.05)
-in_tpak_l = st.sidebar.slider("TPAK Laki-laki (%)", 50.0, 100.0, float(row["tpak_l"]), 0.1)
-in_tpak_p = st.sidebar.slider("TPAK Perempuan (%)", 20.0, 95.0, float(row["tpak_p"]), 0.1)
+st.sidebar.divider()
+col_sb1, col_sb2 = st.sidebar.columns([1.4, 1])
+col_sb1.subheader("Simulasi 2025")
+col_sb2.button("Reset", on_click=reset_sliders, use_container_width=True, help="Kembalikan ke data asli 2025")
+
+in_miskin = st.sidebar.slider("P0 2025 (%)", 0.5, 50.0, float(row["miskin"]), 0.05, key="in_miskin")
+
+with st.sidebar.expander("Kesehatan & Ekonomi", expanded=True):
+    in_uhh = st.slider("Umur Harapan Hidup (thn)", 60.0, 80.0, float(row["uhh"]), 0.05, key="in_uhh")
+    in_pdrb = st.number_input("PDRB/Kapita (ribu Rp)", 1000.0, 1500000.0, float(row["pdrb_pk"]), 500.0, key="in_pdrb")
+
+with st.sidebar.expander("Pendidikan & Tenaga Kerja", expanded=False):
+    in_rls_p = st.slider("RLS Perempuan (thn)", 1.0, 15.0, float(row["rls_p"]), 0.05, key="in_rls_p")
+    in_rls_l = st.slider("RLS Laki-laki (thn)", 1.0, 15.0, float(row["rls_l"]), 0.05, key="in_rls_l")
+    in_tpak_l = st.slider("TPAK Laki-laki (%)", 50.0, 100.0, float(row["tpak_l"]), 0.1, key="in_tpak_l")
+    in_tpak_p = st.slider("TPAK Perempuan (%)", 20.0, 95.0, float(row["tpak_p"]), 0.1, key="in_tpak_p")
 
 res = predict_p0_2026(row["prov"], {
     "miskin": in_miskin,
@@ -86,32 +98,34 @@ res = predict_p0_2026(row["prov"], {
     "tpak_p": in_tpak_p
 })
 
-# --- KARTU METRIK UTAMA ---
-st.subheader(f"{row['wil']} — Provinsi {row['prov']} ({res['kelompok']})")
-c1, c2, c3, c4 = st.columns(4)
+# --- HEADER & METRIK ---
+st.title(f"{row['wil']}")
+st.caption(f"Provinsi {row['prov']} • Wilayah {res['kelompok']} • Zona Keandalan: {row.get('zona', '-')}")
+
+c1, c2, c3 = st.columns(3)
 c1.metric("P0 Basis 2025", f"{res['p0_2025']:.2f}%")
 c2.metric("Proyeksi P0 2026", f"{res['p0_2026']:.2f}%", f"{res['perubahan']:+.2f} poin", delta_color="inverse")
-c3.metric("Rentang Interval 80%", f"{res['lower_80']:.2f}% – {res['upper_80']:.2f}%", f"±{res['margin']:.2f} poin")
-c4.metric("Zona Keandalan Historis", str(row.get("zona", "-")), f"MAE Kab: {row.get('mae_kab', 0):.2f}")
+c3.metric("Interval Prediksi 80%", f"{res['lower_80']:.2f}% – {res['upper_80']:.2f}%", f"±{res['margin']:.2f} poin")
 
-st.info(
-    "**Catatan Metodologis:** Sekitar 97% proyeksi bertumpu pada P0 tahun sebelumnya (koefisien lag = 0,9689). "
-    "Perubahan slider indikator sosial-ekonomi menggambarkan sensitivitas prediktif model, bukan simulasi hubungan sebab-akibat langsung."
-)
+st.write("")
 
-# --- VISUALISASI & TABEL ---
-col_chart, col_table = st.columns([1, 1.3])
+# --- TAB UTAMA AGAR TIDAK PENUH ---
+tab1, tab2 = st.tabs(["Visualisasi Proyeksi", "Tabel 416 Kabupaten"])
 
-with col_chart:
-    st.markdown("#### Perbandingan P0 2025 vs Proyeksi 2026")
+with tab1:
     chart_df = pd.DataFrame({
-        "Tahap": ["Aktual/Basis 2025", "Batas Bawah (80%)", "Proyeksi 2026", "Batas Atas (80%)"],
+        "Kategori": ["1. P0 2025", "2. Batas Bawah 80%", "3. Proyeksi 2026", "4. Batas Atas 80%"],
         "Persentase (%)": [res["p0_2025"], res["lower_80"], res["p0_2026"], res["upper_80"]]
-    }).set_index("Tahap")
-    st.bar_chart(chart_df)
+    }).set_index("Kategori")
+    st.bar_chart(chart_df, height=340)
 
-with col_table:
-    st.markdown("#### Data Referensi 416 Kabupaten")
+    with st.expander("Catatan Model"):
+        st.write(
+            "Proyeksi menggunakan Linear Regression 7 fitur. Efek lag P0 tahun sebelumnya mendominasi (~97%). "
+            "Slider menunjukkan sensitivitas prediktif model, bukan hubungan sebab-akibat langsung."
+        )
+
+with tab2:
     tampil_cols = ["wil", "prov", "miskin", "prediksi_miskin_2026_notebook", "zona", "mae_kab"]
     st.dataframe(
         df[tampil_cols].rename(columns={
@@ -119,9 +133,10 @@ with col_table:
             "prov": "Provinsi",
             "miskin": "P0 2025 (%)",
             "prediksi_miskin_2026_notebook": "Proyeksi 2026 (%)",
-            "zona": "Zona Keandalan",
-            "mae_kab": "MAE Historis"
+            "zona": "Zona",
+            "mae_kab": "MAE"
         }),
         use_container_width=True,
-        height=320
+        hide_index=True,
+        height=400
     )
