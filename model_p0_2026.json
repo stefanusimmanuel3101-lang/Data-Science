@@ -1,0 +1,53 @@
+{
+  "model_type": "LinearRegression",
+  "features_order": [
+    "miskin",
+    "uhh",
+    "lpk",
+    "rls_p",
+    "tpak_l",
+    "tpak_p",
+    "rls_l"
+  ],
+  "transformations": {
+    "lpk": "Math.log(pdrb_pk)"
+  },
+  "intercept": 4.375153814373138,
+  "coefficients": {
+    "miskin": 0.9689169346803804,
+    "uhh": -0.05248201567267405,
+    "lpk": 0.020498781991706107,
+    "rls_p": -0.06896181140745285,
+    "tpak_l": -0.006765562834314081,
+    "tpak_p": -0.0036920761681723258,
+    "rls_l": 0.05635800319762033
+  },
+  "median_imputation": {
+    "miskin": 11.12,
+    "uhh": 73.215,
+    "lpk": 10.607871328049853,
+    "rls_p": 7.89,
+    "tpak_l": 85.125,
+    "tpak_p": 56.22,
+    "rls_l": 8.57
+  },
+  "interval_80": {
+    "alpha": 0.2,
+    "margins": {
+      "Non-Papua": 0.6484078322893083,
+      "Papua": 1.6410972326903506
+    },
+    "papua_provinces": [
+      "PAPUA",
+      "PAPUA BARAT",
+      "PAPUA BARAT DAYA",
+      "PAPUA PEGUNUNGAN",
+      "PAPUA SELATAN",
+      "PAPUA TENGAH"
+    ]
+  },
+  "constraints": {
+    "min_prediction": 0.0,
+    "domain": "Kabupaten (416 wilayah)"
+  }
+}
