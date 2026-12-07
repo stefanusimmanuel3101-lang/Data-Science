@@ -430,6 +430,15 @@ COORDS = {
     ("PAPUA BARAT DAYA", "Tambrauw"): (-0.75, 132.45),
 }
 
+NAMA_FITUR = {
+    "uhh": "Umur Harapan Hidup (UHH)",
+    "lpk": "PDRB per Kapita",
+    "rls_p": "RLS Perempuan",
+    "rls_l": "RLS Laki-laki",
+    "tpak_l": "TPAK Laki-laki",
+    "tpak_p": "TPAK Perempuan",
+}
+
 @st.cache_data
 def load_and_score():
     with open("model_p0_2026.json", "r", encoding="utf-8") as f:
@@ -471,6 +480,28 @@ def load_and_score():
     df["lower_80"] = np.round(np.maximum(0.0, pred - margin_arr), 2)
     df["upper_80"] = np.round(pred + margin_arr, 2)
     df["pdrb_juta"] = np.round(df["pdrb_pk"] / 1000.0, 1)
+
+    # Hitung indikator non-lag yang paling menekan proyeksi P0 vs median nasional
+    feat_series = {
+        "uhh": df["uhh"],
+        "lpk": pd.Series(lpk_val, index=df.index),
+        "rls_p": df["rls_p"],
+        "rls_l": df["rls_l"],
+        "tpak_l": df["tpak_l"],
+        "tpak_p": df["tpak_p"],
+    }
+    efek_df = pd.DataFrame({
+        k: (s - s.median()) * c[k] for k, s in feat_series.items()
+    })
+    top_col = efek_df.idxmax(axis=1)
+    top_val = efek_df.max(axis=1)
+
+    df["faktor_utama"] = [
+        f"{NAMA_FITUR[col]} (+{val:.2f} poin vs median)"
+        if val > 0.01
+        else "Semua indikator non-lag di atas median nasional"
+        for col, val in zip(top_col, top_val)
+    ]
 
     # Sematkan koordinat & kategori warna 4 tingkat ala BMKG
     coords = [COORDS.get((r["prov"], r["wil"]), (-2.5, 118.0)) for _, r in df.iterrows()]
@@ -526,7 +557,7 @@ def predict_single(prov, inputs):
 
 # --- HEADER & METRIK NASIONAL ---
 st.title("Peta Proyeksi Tingkat Kemiskinan (P0) Kabupaten 2026")
-st.caption("Arahkan kursor ke titik kabupaten di peta untuk melihat detail proyeksi • 416 Kabupaten Indonesia")
+st.caption("Arahkan kursor ke titik kabupaten untuk melihat proyeksi & indikator non-lag paling menekan • 416 Kabupaten")
 
 k1, k2, k3, k4 = st.columns(4)
 k1.metric("Rata-rata P0 2025", f"{df['miskin'].mean():.2f}%")
@@ -563,7 +594,6 @@ with tab_map:
     if sel_prov_map != "Seluruh Indonesia":
         map_df = map_df[map_df["prov"] == sel_prov_map]
 
-    # Legenda 4 Warna ala BMKG
     st.markdown(
         """
         <div style="display:flex; flex-wrap:wrap; gap:16px; margin-bottom:10px; font-size:13px;">
@@ -582,7 +612,7 @@ with tab_map:
 
     layer = pdk.Layer(
         "ScatterplotLayer",
-        data=map_df[["wil", "prov", "kategori", "miskin", "pred_2026", "lower_80", "upper_80", "pdrb_juta", "lat", "lon", "color", "radius"]],
+        data=map_df[["wil", "prov", "kategori", "miskin", "pred_2026", "lower_80", "upper_80", "pdrb_juta", "faktor_utama", "lat", "lon", "color", "radius"]],
         get_position="[lon, lat]",
         get_fill_color="color",
         get_line_color=[255, 255, 255, 200],
@@ -601,7 +631,8 @@ with tab_map:
             "Kategori: <b>{kategori}</b><br/>"
             "Proyeksi P0 2026: <b>{pred_2026}%</b> (Basis 2025: {miskin}%)<br/>"
             "Interval 80%: {lower_80}% – {upper_80}%<br/>"
-            "PDRB/Kapita: Rp {pdrb_juta} Jt"
+            "PDRB/Kapita: Rp {pdrb_juta} Jt<br/>"
+            "Penekan Non-Lag: <b>{faktor_utama}</b>"
         ),
         "style": {
             "backgroundColor": "#0f172a",
@@ -626,22 +657,26 @@ with tab_map:
         use_container_width=True,
         height=520
     )
+    st.caption(
+        "Catatan: 'Penekan Non-Lag' menunjukkan indikator sosial-ekonomi di luar kemiskinan tahun lalu (lag P0) "
+        "yang deviasinya terhadap median nasional paling mendorong kenaikan proyeksi P0."
+    )
 
 with tab_rank:
-    c_hi, c_lo, c_anom = st.columns(3)
-    with c_hi:
-        st.markdown("**5 Kabupaten P0 Tertinggi**")
-        st.dataframe(
-            df.nlargest(5, "pred_2026")[["wil", "prov", "pred_2026"]].rename(
-                columns={"wil": "Kabupaten", "prov": "Provinsi", "pred_2026": "P0 2026 (%)"}
-            ),
-            use_container_width=True, hide_index=True
-        )
+    st.markdown("**5 Kabupaten Proyeksi P0 Tertinggi**")
+    st.dataframe(
+        df.nlargest(5, "pred_2026")[["wil", "prov", "pred_2026", "faktor_utama"]].rename(
+            columns={"wil": "Kabupaten", "prov": "Provinsi", "pred_2026": "P0 2026 (%)", "faktor_utama": "Penekan Non-Lag (vs Median)"}
+        ),
+        use_container_width=True, hide_index=True
+    )
+
+    c_lo, c_anom = st.columns(2)
     with c_lo:
-        st.markdown("**5 Kabupaten P0 Terendah**")
+        st.markdown("**5 Kabupaten Proyeksi P0 Terendah**")
         st.dataframe(
-            df.nsmallest(5, "pred_2026")[["wil", "prov", "pred_2026"]].rename(
-                columns={"wil": "Kabupaten", "prov": "Provinsi", "pred_2026": "P0 2026 (%)"}
+            df.nsmallest(5, "pred_2026")[["wil", "prov", "pred_2026", "faktor_utama"]].rename(
+                columns={"wil": "Kabupaten", "prov": "Provinsi", "pred_2026": "P0 2026 (%)", "faktor_utama": "Penekan Non-Lag"}
             ),
             use_container_width=True, hide_index=True
         )
@@ -649,15 +684,15 @@ with tab_rank:
         st.markdown("**5 Anomali (PDRB Tinggi, P0 > Median)**")
         med_p0 = df["pred_2026"].median()
         st.dataframe(
-            df[df["pred_2026"] > med_p0].nlargest(5, "pdrb_juta")[["wil", "pdrb_juta", "pred_2026"]].rename(
-                columns={"wil": "Kabupaten", "pdrb_juta": "PDRB (Jt)", "pred_2026": "P0 2026 (%)"}
+            df[df["pred_2026"] > med_p0].nlargest(5, "pdrb_juta")[["wil", "pdrb_juta", "pred_2026", "faktor_utama"]].rename(
+                columns={"wil": "Kabupaten", "pdrb_juta": "PDRB (Jt)", "pred_2026": "P0 2026 (%)", "faktor_utama": "Penekan Non-Lag"}
             ),
             use_container_width=True, hide_index=True
         )
 
     st.divider()
     st.markdown("**Sebaran PDRB per Kapita (Juta Rp) vs Proyeksi P0 2026 (%)**")
-    st.scatter_chart(df, x="pdrb_juta", y="pred_2026", color="kelompok", height=360)
+    st.scatter_chart(df, x="pdrb_juta", y="pred_2026", color="kelompok", height=340)
 
 with tab_sim:
     SLIDER_KEYS = ["in_miskin", "in_uhh", "in_pdrb", "in_rls_p", "in_rls_l", "in_tpak_l", "in_tpak_p"]
@@ -674,6 +709,8 @@ with tab_sim:
     c3.button("Reset 2025", on_click=reset_sliders, use_container_width=True)
 
     row = df[df["wil"] == sel_wil].iloc[0]
+    st.info(f"**Penekan Non-Lag Utama ({row['wil']}):** {row['faktor_utama']}")
+
     s1, s2, s3, s4 = st.columns(4)
     in_miskin = s1.slider("P0 2025 (%)", 0.5, 50.0, float(row["miskin"]), 0.05, key="in_miskin")
     in_uhh = s2.slider("UHH (tahun)", 60.0, 80.0, float(row["uhh"]), 0.05, key="in_uhh")
@@ -698,10 +735,10 @@ with tab_sim:
 
     st.divider()
     st.dataframe(
-        df[["wil", "prov", "kategori", "pdrb_juta", "miskin", "pred_2026", "lower_80", "upper_80"]].rename(columns={
+        df[["wil", "prov", "kategori", "pdrb_juta", "miskin", "pred_2026", "faktor_utama"]].rename(columns={
             "wil": "Kabupaten", "prov": "Provinsi", "kategori": "Kategori",
             "pdrb_juta": "PDRB (Jt)", "miskin": "P0 2025 (%)",
-            "pred_2026": "Proyeksi 2026 (%)", "lower_80": "Batas Bawah", "upper_80": "Batas Atas"
+            "pred_2026": "Proyeksi 2026 (%)", "faktor_utama": "Penekan Non-Lag (vs Median)"
         }),
         use_container_width=True, hide_index=True, height=340
     )
